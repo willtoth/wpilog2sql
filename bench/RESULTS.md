@@ -64,9 +64,9 @@ What this shows:
 Smoke test only: one task (16, first enable), one run per tool, model `claude-sonnet-5-5`, Bash as the only tool.
 
 | Task | Tool | Correct | Total tokens | Output tokens | Cost | Turns | Tool calls | Failed calls | Tool output KB | Wall s |
-|---|---|---|---|---|---|---|---|---|---|
-| 16-first-enable | json | yes | 553 | $0.032 | 4 | 3 | 0 | 5.0 | 10 |
-| 16-first-enable | sql | yes | 395 | $0.024 | 3 | 2 | 0 | 3.0 | 10 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 16-first-enable | json | yes | 28,217 | 553 | $0.032 | 4 | 3 | 0 | 5.0 | 10 |
+| 16-first-enable | sql | yes | 20,383 | 395 | $0.024 | 3 | 2 | 0 | 3.0 | 10 |
 
 One run per tool is not enough to compare. The planned full run is 30 tasks x 2 tools x 3 reps (180 runs).
 
