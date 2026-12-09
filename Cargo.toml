@@ -3,6 +3,8 @@ name = "wpilog2sql"
 version = "0.1.0"
 edition = "2024"
 description = "Query WPILib .wpilog and CTRE .hoot logs with SQL; results as JSON"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/willtoth/wpilog2sql"
 
 [dependencies]
 anyhow = "1"

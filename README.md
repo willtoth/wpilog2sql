@@ -13,15 +13,13 @@ It is a SQL counterpart to [wpilog2json](https://github.com/tervay/wpilog2json),
 
 ## Install
 
-Build from source with Rust 1.96 or later:
+With Rust 1.96 or later:
 
 ```console
-git clone <this repository>
-cd wpilog2sql
-cargo build --release
+cargo install --git https://github.com/willtoth/wpilog2sql
 ```
 
-The binary is `target/release/wpilog2sql`.
+This builds the binary and puts it in `~/.cargo/bin`.
 
 ## Usage
 
@@ -154,3 +152,7 @@ cargo test
 ```
 
 Tests write small synthetic `.wpilog` files at run time and use a synthetic `.hoot` fixture from hoot-polars. `.wpilog` parsing comes from [wpilog-polars](https://github.com/willtoth/wpilog-polars).
+
+## License
+
+Licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
