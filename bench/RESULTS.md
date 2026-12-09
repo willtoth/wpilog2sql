@@ -18,38 +18,38 @@ Each task's hand-written reference command, run 3 times per tool. Times are medi
 
 Per task:
 
-| # | Task | Category | Favors | json s | sql s | json bytes | sql bytes | json correct | sql correct | Note |
-|---|---|---|---|---|---|---|---|---|---|---|
-| 01 | Find the supply-current entries | discovery | tie | 0.18 | 0.22 | 505 | 494 | yes | yes |  |
-| 02 | List the TalonFX motors on the CANivore | discovery | tie | 10.83 | 0.97 | 176 | 160 | yes | yes |  |
-| 03 | Log time range | discovery | tie | 0.16 | 0.21 | 41 | 40 | yes | yes |  |
-| 04 | Robot pose at a time | point lookup | json | 0.17 | 0.34 | 48 | 47 | yes | yes |  |
-| 05 | Robot mode at a time | point lookup | json | 0.18 | 0.33 | 36 | 35 | yes | yes |  |
-| 06 | Min, max and mean of one entry | single-entry stats | json | 0.15 | 0.33 | 80 | 79 | yes | yes |  |
-| 07 | Peak of one entry | single-entry stats | json | 0.19 | 0.33 | 29 | 28 | yes | yes |  |
-| 08 | Top 3 motors by peak stator current | across entries | tie | 0.15 | 0.35 | 192 | 189 | yes | yes |  |
-| 09 | Hottest motor on the CANivore | across entries | sql | 9.67 | 8.13 | 25 | 48 | no | yes | owlet stops early |
-| 10 | Median battery voltage, ignoring zeros | aggregate | sql | 0.36 | 0.34 | 21 | 20 | yes | yes |  |
-| 11 | 95th percentile loop time | aggregate | sql | 0.77 | 0.35 | 16 | 15 | yes | yes |  |
-| 12 | Samples above a threshold | aggregate | sql | 0.19 | 0.37 | 14 | 13 | yes | yes |  |
-| 13 | Peak drive current during autonomous | robot state | sql | 0.71 | 0.34 | 17 | 16 | yes | yes |  |
-| 14 | Mean flywheel speed while at target | robot state | sql | 0.26 | 0.34 | 29 | 28 | yes | yes |  |
-| 15 | Lowest voltage, disabled vs enabled | robot state | sql | 0.34 | 0.37 | 52 | 51 | yes | yes |  |
-| 16 | First enable | event | tie | 0.18 | 0.35 | 18 | 17 | yes | yes |  |
-| 17 | Number of enables | event | sql | 0.17 | 0.34 | 13 | 12 | yes | yes |  |
-| 18 | Teleop start to first turret on-target | event | sql | 0.34 | 0.34 | 32 | 31 | yes | yes |  |
-| 19 | Time below 9 V | duration | sql | 0.31 | 0.34 | 30 | 29 | yes | yes |  |
-| 20 | Total time enabled | duration | sql | 0.32 | 0.34 | 24 | 23 | yes | yes |  |
-| 21 | Battery voltage at peak flywheel current | two signals | sql | 0.42 | 0.40 | 49 | 48 | yes | yes |  |
-| 22 | Lowest voltage while flywheel current is high | two signals | sql | 0.41 | 0.34 | 18 | 17 | yes | yes |  |
-| 23 | Robot position when teleop started | two signals | sql | 0.38 | 0.39 | 49 | 48 | yes | yes |  |
-| 24 | Match with the lowest battery voltage | multi-file | sql | 0.79 | 0.45 | 68 | 67 | yes | yes |  |
-| 25 | Mean loop time per match | multi-file | sql | 0.54 | 0.42 | 396 | 392 | yes | yes |  |
-| 26 | Motors over a supply-current limit | multi-file | sql | 0.50 | 0.45 | 517 | 512 | yes | yes |  |
-| 27 | Peak supply current of one motor (hoot) | hoot | tie | 11.71 | 3.45 | 29 | 28 | yes | yes |  |
-| 28 | Top 3 motors by supply current while enabled (hoot) | hoot | sql | 56.82 | 4.69 | 84 | 83 | no | yes | owlet stops early |
-| 29 | Time a motor saw under 10 V (hoot) | hoot | sql | 16.52 | 3.79 | 30 | 31 | no | yes | owlet stops early |
-| 30 | Largest gap in voltage logging while enabled | data quality | tie | 0.39 | 0.42 | 50 | 49 | yes | yes |  |
+| # | Task | Category | json s | sql s | json bytes | sql bytes | json correct | sql correct | Note |
+|---|---|---|---|---|---|---|---|---|---|
+| 01 | Find the supply-current entries | discovery | 0.18 | 0.22 | 505 | 494 | yes | yes |  |
+| 02 | List the TalonFX motors on the CANivore | discovery | 10.83 | 0.97 | 176 | 160 | yes | yes |  |
+| 03 | Log time range | discovery | 0.16 | 0.21 | 41 | 40 | yes | yes |  |
+| 04 | Robot pose at a time | point lookup | 0.17 | 0.34 | 48 | 47 | yes | yes |  |
+| 05 | Robot mode at a time | point lookup | 0.18 | 0.33 | 36 | 35 | yes | yes |  |
+| 06 | Min, max and mean of one entry | single-entry stats | 0.15 | 0.33 | 80 | 79 | yes | yes |  |
+| 07 | Peak of one entry | single-entry stats | 0.19 | 0.33 | 29 | 28 | yes | yes |  |
+| 08 | Top 3 motors by peak stator current | across entries | 0.15 | 0.35 | 192 | 189 | yes | yes |  |
+| 09 | Hottest motor on the CANivore | across entries | 9.67 | 8.13 | 25 | 48 | no | yes | owlet stops early |
+| 10 | Median battery voltage, ignoring zeros | aggregate | 0.36 | 0.34 | 21 | 20 | yes | yes |  |
+| 11 | 95th percentile loop time | aggregate | 0.77 | 0.35 | 16 | 15 | yes | yes |  |
+| 12 | Samples above a threshold | aggregate | 0.19 | 0.37 | 14 | 13 | yes | yes |  |
+| 13 | Peak drive current during autonomous | robot state | 0.71 | 0.34 | 17 | 16 | yes | yes |  |
+| 14 | Mean flywheel speed while at target | robot state | 0.26 | 0.34 | 29 | 28 | yes | yes |  |
+| 15 | Lowest voltage, disabled vs enabled | robot state | 0.34 | 0.37 | 52 | 51 | yes | yes |  |
+| 16 | First enable | event | 0.18 | 0.35 | 18 | 17 | yes | yes |  |
+| 17 | Number of enables | event | 0.17 | 0.34 | 13 | 12 | yes | yes |  |
+| 18 | Teleop start to first turret on-target | event | 0.34 | 0.34 | 32 | 31 | yes | yes |  |
+| 19 | Time below 9 V | duration | 0.31 | 0.34 | 30 | 29 | yes | yes |  |
+| 20 | Total time enabled | duration | 0.32 | 0.34 | 24 | 23 | yes | yes |  |
+| 21 | Battery voltage at peak flywheel current | two signals | 0.42 | 0.40 | 49 | 48 | yes | yes |  |
+| 22 | Lowest voltage while flywheel current is high | two signals | 0.41 | 0.34 | 18 | 17 | yes | yes |  |
+| 23 | Robot position when teleop started | two signals | 0.38 | 0.39 | 49 | 48 | yes | yes |  |
+| 24 | Match with the lowest battery voltage | multi-file | 0.79 | 0.45 | 68 | 67 | yes | yes |  |
+| 25 | Mean loop time per match | multi-file | 0.54 | 0.42 | 396 | 392 | yes | yes |  |
+| 26 | Motors over a supply-current limit | multi-file | 0.50 | 0.45 | 517 | 512 | yes | yes |  |
+| 27 | Peak supply current of one motor (hoot) | hoot | 11.71 | 3.45 | 29 | 28 | yes | yes |  |
+| 28 | Top 3 motors by supply current while enabled (hoot) | hoot | 56.82 | 4.69 | 84 | 83 | no | yes | owlet stops early |
+| 29 | Time a motor saw under 10 V (hoot) | hoot | 16.52 | 3.79 | 30 | 31 | no | yes | owlet stops early |
+| 30 | Largest gap in voltage logging while enabled | data quality | 0.39 | 0.42 | 50 | 49 | yes | yes |  |
 
 What this shows:
 
@@ -64,9 +64,9 @@ What this shows:
 Smoke test only: one task (16, first enable), one run per tool, model `claude-sonnet-5-5`, Bash as the only tool.
 
 | Task | Tool | Correct | Total tokens | Output tokens | Cost | Turns | Tool calls | Failed calls | Tool output KB | Wall s |
-|---|---|---|---|---|---|---|---|---|---|---|
-| 16-first-enable | json | yes | 28,217 | 553 | $0.032 | 4 | 3 | 0 | 5.0 | 10 |
-| 16-first-enable | sql | yes | 20,383 | 395 | $0.024 | 3 | 2 | 0 | 3.0 | 10 |
+|---|---|---|---|---|---|---|---|---|---|
+| 16-first-enable | json | yes | 553 | $0.032 | 4 | 3 | 0 | 5.0 | 10 |
+| 16-first-enable | sql | yes | 395 | $0.024 | 3 | 2 | 0 | 3.0 | 10 |
 
 One run per tool is not enough to compare. The planned full run is 30 tasks x 2 tools x 3 reps (180 runs).
 
