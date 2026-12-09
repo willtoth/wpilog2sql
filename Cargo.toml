@@ -17,7 +17,7 @@ polars = { version = "0.55.2", default-features = false, features = [
     "cum_agg", "abs", "round_series", "is_in", "strings", "rank", "interpolate",
 ] }
 wpilog-polars = { git = "https://github.com/willtoth/wpilog-polars", rev = "15c264cc1533d3f3877bf7b6c575ed5ba2220b0e" }
-hoot-polars = { git = "https://github.com/willtoth/hoot-polars", rev = "25b10bfc5d03bb92200e3aa092fa4061ca5cc415" }
+hoot-polars = { git = "https://github.com/willtoth/hoot-polars", rev = "db5f1bffbdf0ffbbc43b92aba25ca39de3fcc775" }
 
 [profile.release]
 lto = "thin"

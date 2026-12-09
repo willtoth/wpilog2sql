@@ -181,7 +181,6 @@ fn run(cli: Cli) -> Result<()> {
             let plan = Plan {
                 data: false,
                 select: &|_| Selection::All,
-                hoot_stats: true,
             };
             let logs = load_all(&input, &plan)?;
             let v = info(&logs)?;
@@ -209,7 +208,6 @@ fn run(cli: Cli) -> Result<()> {
                     .iter()
                     .any(|t| refs.mentions(t)),
                 select: &select,
-                hoot_stats: refs.mentions("entries"),
             };
             let logs = load_all(&input, &plan)?;
             let mut ctx = context(&logs, &refs)?;

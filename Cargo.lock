@@ -1051,7 +1051,7 @@ dependencies = [
 [[package]]
 name = "hoot-polars"
 version = "0.1.0"
-source = "git+https://github.com/willtoth/hoot-polars?rev=25b10bfc5d03bb92200e3aa092fa4061ca5cc415#25b10bfc5d03bb92200e3aa092fa4061ca5cc415"
+source = "git+https://github.com/willtoth/hoot-polars?rev=db5f1bffbdf0ffbbc43b92aba25ca39de3fcc775#db5f1bffbdf0ffbbc43b92aba25ca39de3fcc775"
 dependencies = [
  "clap",
  "hex",

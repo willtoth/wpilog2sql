@@ -208,3 +208,26 @@ fn files_and_info_span_whole_log() {
     assert_eq!(rows[0]["start_s"], 1.0);
     assert_eq!(rows[0]["end_s"], 1.9);
 }
+
+/// Hoot entry stats come from the schema pass; they must agree with decoded data.
+#[test]
+fn hoot_entry_stats_match_samples() {
+    let f = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/synthetic-two-double.hoot");
+    let f = f.to_str().unwrap();
+    let entries = query_args(&[
+        "query",
+        f,
+        "-q",
+        "SELECT name, count, first_s, last_s FROM entries ORDER BY name",
+    ]);
+    let samples = query_args(&[
+        "query",
+        f,
+        "--all",
+        "-q",
+        "SELECT name, count(*) count, min(t) first_s, max(t) last_s FROM samples GROUP BY name ORDER BY name",
+    ]);
+    assert!(!entries.is_empty());
+    assert_eq!(entries, samples);
+}

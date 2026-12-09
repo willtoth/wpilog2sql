@@ -61,8 +61,6 @@ pub struct Plan<'a> {
     pub data: bool,
     /// Which entries to decode, given one file's entry names.
     pub select: &'a (dyn Fn(&[&str]) -> Selection + Sync),
-    /// Hoot entry counts need a full decode; request it.
-    pub hoot_stats: bool,
 }
 
 /// Include/exclude globs on entry names.
@@ -212,7 +210,7 @@ pub fn load(path: &Path, label: String, filter: &EntryFilter, plan: &Plan) -> Re
     let data = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     let err = |e: &dyn std::fmt::Display| anyhow::anyhow!("{}: {e}", path.display());
 
-    let (mut entries, start_us, end_us, df) = match kind {
+    let (entries, start_us, end_us, df) = match kind {
         Kind::Wpilog => {
             let scan = scan_wpilog(&data, |n| filter.wants(n)).map_err(|e| err(&e))?;
             let mut entries = scan.entries;
@@ -236,25 +234,29 @@ pub fn load(path: &Path, label: String, filter: &EntryFilter, plan: &Plan) -> Re
         }
         Kind::Hoot => {
             let report = hoot_polars::HootParser::inspect(&data).map_err(|e| err(&e))?;
+            // Counts and time ranges come from the schema pass; signals that
+            // never update are left out, as for wpilog.
             let entries: Vec<EntryInfo> = report
                 .schema
                 .signals()
                 .filter(|s| filter.wants(&s.name))
-                .map(|s| EntryInfo {
-                    name: s.name.clone(),
-                    type_name: s.original_type.clone(),
-                    unit: (!s.units.is_empty()).then(|| s.units.clone()),
-                    metadata: (!s.metadata.is_empty()).then(|| s.metadata.clone()),
-                    ..Default::default()
+                .filter_map(|s| {
+                    let st = report.signal_stats.get(&s.raw_id)?;
+                    Some(EntryInfo {
+                        name: s.name.clone(),
+                        type_name: s.original_type.clone(),
+                        unit: (!s.units.is_empty()).then(|| s.units.clone()),
+                        metadata: (!s.metadata.is_empty()).then(|| s.metadata.clone()),
+                        count: Some(st.count),
+                        first_us: Some(st.first_timestamp_us),
+                        last_us: Some(st.last_timestamp_us),
+                        columns: Vec::new(),
+                    })
                 })
                 .collect();
-            let df = if plan.data || plan.hoot_stats {
+            let df = if plan.data {
                 let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
-                let sel = if plan.hoot_stats {
-                    Selection::All
-                } else {
-                    (plan.select)(&names)
-                };
+                let sel = (plan.select)(&names);
                 let wanted: Vec<&str> = names.iter().copied().filter(|n| sel.wants(n)).collect();
                 if wanted.is_empty() {
                     empty_df()?
@@ -274,9 +276,6 @@ pub fn load(path: &Path, label: String, filter: &EntryFilter, plan: &Plan) -> Re
         }
     };
 
-    if kind == Kind::Hoot {
-        fill_stats_from_df(&mut entries, &df)?;
-    }
     let df = flatten_structs(df)?;
     Ok(LoadedLog {
         file: label,
@@ -287,24 +286,6 @@ pub fn load(path: &Path, label: String, filter: &EntryFilter, plan: &Plan) -> Re
         entries,
         df,
     })
-}
-
-/// Count / first / last for entries that were decoded (hoot has no cheap scan).
-fn fill_stats_from_df(entries: &mut [EntryInfo], df: &DataFrame) -> Result<()> {
-    let Ok(ts) = df.column("timestamp") else {
-        return Ok(());
-    };
-    let ts = ts.i64()?;
-    for e in entries {
-        if let Ok(c) = df.column(&e.name) {
-            let mask = c.is_not_null();
-            let present = ts.filter(&mask)?;
-            e.count = Some(present.len() as u64);
-            e.first_us = present.first();
-            e.last_us = present.last();
-        }
-    }
-    Ok(())
 }
 
 struct WpilogScan {
