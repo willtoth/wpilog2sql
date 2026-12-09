@@ -26,7 +26,8 @@ impl Log {
     pub fn record(&mut self, entry: u32, us: u64, data: &[u8]) {
         self.buf.push(0b0111_1111);
         self.buf.extend_from_slice(&entry.to_le_bytes());
-        self.buf.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        self.buf
+            .extend_from_slice(&(data.len() as u32).to_le_bytes());
         self.buf.extend_from_slice(&us.to_le_bytes());
         self.buf.extend_from_slice(data);
     }

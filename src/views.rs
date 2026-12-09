@@ -2,96 +2,123 @@
 
 use anyhow::Result;
 use polars::prelude::*;
+use rayon::prelude::*;
 
-use crate::load::{LoadedLog, base_entry};
+use crate::load::LoadedLog;
 
 pub const KEYS: [&str; 3] = ["file", "t", "ts_us"];
 
+fn secs(us: i64) -> f64 {
+    us as f64 / 1_000_000.0
+}
+
 /// Exact µs -> s conversion (`x / 1e6`, correctly rounded; Polars would use `x * 1e-6`).
 fn ts_seconds(ts: &Column) -> Result<Column> {
-    let ca: Float64Chunked = ts.i64()?.iter().map(|v| v.map(|v| v as f64 / 1_000_000.0)).collect();
+    let ca: Float64Chunked = ts.i64()?.iter().map(|v| v.map(secs)).collect();
     Ok(ca.into_series().into_column())
 }
 
-/// `files(file, path, kind, start_s, end_s, rows)`
+/// `files(file, path, kind, start_s, end_s)`
 pub fn files(logs: &[LoadedLog]) -> Result<DataFrame> {
-    let mut file = Vec::new();
-    let mut path = Vec::new();
-    let mut kind = Vec::new();
-    let mut start = Vec::new();
-    let mut end = Vec::new();
-    let mut rows = Vec::new();
-    for l in logs {
-        let ts = l.df.column("timestamp")?.i64()?;
-        file.push(l.file.clone());
-        path.push(l.path.to_string_lossy().replace('\\', "/"));
-        kind.push(l.kind.as_str());
-        start.push(ts.min().map(|v| v as f64 / 1e6));
-        end.push(ts.max().map(|v| v as f64 / 1e6));
-        rows.push(l.df.height() as u64);
-    }
     Ok(DataFrame::new_infer_height(vec![
-        Column::new("file".into(), file),
-        Column::new("path".into(), path),
-        Column::new("kind".into(), kind),
-        Column::new("start_s".into(), start),
-        Column::new("end_s".into(), end),
-        Column::new("rows".into(), rows),
+        Column::new(
+            "file".into(),
+            logs.iter().map(|l| l.file.clone()).collect::<Vec<_>>(),
+        ),
+        Column::new(
+            "path".into(),
+            logs.iter()
+                .map(|l| l.path.to_string_lossy().replace('\\', "/"))
+                .collect::<Vec<_>>(),
+        ),
+        Column::new(
+            "kind".into(),
+            logs.iter().map(|l| l.kind.as_str()).collect::<Vec<_>>(),
+        ),
+        Column::new(
+            "start_s".into(),
+            logs.iter()
+                .map(|l| l.start_us.map(secs))
+                .collect::<Vec<_>>(),
+        ),
+        Column::new(
+            "end_s".into(),
+            logs.iter().map(|l| l.end_us.map(secs)).collect::<Vec<_>>(),
+        ),
     ])?)
 }
 
-/// `entries(file, name, type, dtype, unit, metadata, count, first_s, last_s)`
+/// `entries(file, name, type, unit, metadata, count, first_s, last_s, columns)`
 pub fn entries(logs: &[LoadedLog]) -> Result<DataFrame> {
-    let mut file = Vec::new();
-    let mut name = Vec::new();
-    let mut ty = Vec::new();
-    let mut dtype = Vec::new();
-    let mut unit: Vec<Option<String>> = Vec::new();
-    let mut metadata: Vec<Option<String>> = Vec::new();
-    let mut count = Vec::new();
-    let mut first = Vec::new();
-    let mut last = Vec::new();
-    for l in logs {
-        let ts = l.df.column("timestamp")?.i64()?;
-        for c in l.df.columns() {
-            if c.name() == "timestamp" {
-                continue;
-            }
-            let n = c.len() - c.null_count();
-            if n == 0 {
-                continue;
-            }
-            let mask = c.is_not_null();
-            let present = ts.filter(&mask)?;
-            let m = l.meta.get(base_entry(c.name(), &l.meta));
-            file.push(l.file.clone());
-            name.push(c.name().to_string());
-            ty.push(m.map(|m| m.type_name.clone()).unwrap_or_default());
-            dtype.push(c.dtype().to_string());
-            unit.push(m.and_then(|m| m.unit.clone()));
-            metadata.push(m.and_then(|m| m.metadata.clone()));
-            count.push(n as u64);
-            first.push(present.first().map(|v| v as f64 / 1e6));
-            last.push(present.last().map(|v| v as f64 / 1e6));
-        }
-    }
+    let all = || {
+        logs.iter()
+            .flat_map(|l| l.entries.iter().map(move |e| (l, e)))
+    };
+    let columns: Vec<Series> = all()
+        .map(|(_, e)| {
+            let v: Vec<&str> = if e.columns.is_empty() {
+                vec![e.name.as_str()]
+            } else {
+                e.columns.iter().map(|s| s.as_str()).collect()
+            };
+            Series::new("".into(), v)
+        })
+        .collect();
+    let columns = if columns.is_empty() {
+        Series::new_empty(
+            "columns".into(),
+            &DataType::List(Box::new(DataType::String)),
+        )
+    } else {
+        Series::new("columns".into(), columns)
+    };
     Ok(DataFrame::new_infer_height(vec![
-        Column::new("file".into(), file),
-        Column::new("name".into(), name),
-        Column::new("type".into(), ty),
-        Column::new("dtype".into(), dtype),
-        Column::new("unit".into(), unit),
-        Column::new("metadata".into(), metadata),
-        Column::new("count".into(), count),
-        Column::new("first_s".into(), first),
-        Column::new("last_s".into(), last),
+        Column::new(
+            "file".into(),
+            all().map(|(l, _)| l.file.as_str()).collect::<Vec<_>>(),
+        ),
+        Column::new(
+            "name".into(),
+            all().map(|(_, e)| e.name.as_str()).collect::<Vec<_>>(),
+        ),
+        Column::new(
+            "type".into(),
+            all().map(|(_, e)| e.type_name.as_str()).collect::<Vec<_>>(),
+        ),
+        Column::new(
+            "unit".into(),
+            all().map(|(_, e)| e.unit.as_deref()).collect::<Vec<_>>(),
+        ),
+        Column::new(
+            "metadata".into(),
+            all()
+                .map(|(_, e)| e.metadata.as_deref())
+                .collect::<Vec<_>>(),
+        ),
+        Column::new(
+            "count".into(),
+            all().map(|(_, e)| e.count).collect::<Vec<_>>(),
+        ),
+        Column::new(
+            "first_s".into(),
+            all().map(|(_, e)| e.first_us.map(secs)).collect::<Vec<_>>(),
+        ),
+        Column::new(
+            "last_s".into(),
+            all().map(|(_, e)| e.last_us.map(secs)).collect::<Vec<_>>(),
+        ),
+        columns.into_column(),
     ])?)
 }
 
 fn wide_one(l: &LoadedLog) -> Result<LazyFrame> {
     let ts = l.df.column("timestamp")?;
     let mut cols = Vec::with_capacity(l.df.width() + 2);
-    cols.push(Column::new_scalar("file".into(), Scalar::from(PlSmallStr::from(l.file.as_str())), l.df.height()));
+    cols.push(Column::new_scalar(
+        "file".into(),
+        Scalar::from(PlSmallStr::from(l.file.as_str())),
+        l.df.height(),
+    ));
     cols.push(ts_seconds(ts)?.with_name("t".into()));
     cols.push(ts.clone().with_name("ts_us".into()));
     for c in l.df.columns() {
@@ -108,7 +135,14 @@ pub fn wide(logs: &[LoadedLog]) -> Result<LazyFrame> {
     if lfs.len() == 1 {
         return Ok(lfs.into_iter().next().unwrap());
     }
-    Ok(concat_lf_diagonal(lfs, UnionArgs { rechunk: false, parallel: true, ..Default::default() })?)
+    Ok(concat_lf_diagonal(
+        lfs,
+        UnionArgs {
+            rechunk: false,
+            parallel: true,
+            ..Default::default()
+        },
+    )?)
 }
 
 /// `wide` with every entry column forward-filled within each file.
@@ -128,33 +162,45 @@ pub fn wide_ffill(wide: LazyFrame) -> Result<LazyFrame> {
 }
 
 /// `samples(file, t, ts_us, name, value, text)`: one row per logged value.
-pub fn samples(logs: &[LoadedLog]) -> Result<DataFrame> {
-    let mut parts: Vec<DataFrame> = Vec::new();
-    for l in logs {
-        let ts = l.df.column("timestamp")?.i64()?;
-        for c in l.df.columns() {
-            if c.name() == "timestamp" || c.null_count() == c.len() {
-                continue;
-            }
+/// Rows are grouped by file and entry, time-ordered within each entry; use
+/// ORDER BY for any other order. `with_text` = render non-scalar values as JSON.
+pub fn samples(logs: &[LoadedLog], with_text: bool) -> Result<DataFrame> {
+    let jobs: Vec<(&LoadedLog, &Column)> = logs
+        .iter()
+        .flat_map(|l| l.df.columns().iter().map(move |c| (l, c)))
+        .filter(|(_, c)| c.name() != "timestamp" && c.null_count() < c.len())
+        .collect();
+    let parts: Vec<DataFrame> = jobs
+        .par_iter()
+        .map(|(l, c)| -> Result<DataFrame> {
+            let ts = l.df.column("timestamp")?.i64()?;
             let mask = c.is_not_null();
             let s = c.as_materialized_series().filter(&mask)?;
             let n = s.len();
-            let t_us = ts.filter(&mask)?.into_series();
-            let (value, text) = value_text(&s)?;
-            let df = DataFrame::new(
+            let t_us = ts.filter(&mask)?;
+            let t: Float64Chunked = t_us.iter().map(|v| v.map(secs)).collect();
+            let (value, text) = value_text(&s, with_text)?;
+            Ok(DataFrame::new(
                 n,
                 vec![
-                    Column::new_scalar("file".into(), Scalar::from(PlSmallStr::from(l.file.as_str())), n),
-                    ts_seconds(&t_us.clone().into_column())?.with_name("t".into()),
-                    t_us.with_name("ts_us".into()).into_column(),
-                    Column::new_scalar("name".into(), Scalar::from(PlSmallStr::from(c.name().as_str())), n),
+                    Column::new_scalar(
+                        "file".into(),
+                        Scalar::from(PlSmallStr::from(l.file.as_str())),
+                        n,
+                    ),
+                    t.into_series().with_name("t".into()).into_column(),
+                    t_us.into_series().with_name("ts_us".into()).into_column(),
+                    Column::new_scalar(
+                        "name".into(),
+                        Scalar::from(PlSmallStr::from(c.name().as_str())),
+                        n,
+                    ),
                     value.with_name("value".into()).into_column(),
                     text.with_name("text".into()).into_column(),
                 ],
-            )?;
-            parts.push(df);
-        }
-    }
+            )?)
+        })
+        .collect::<Result<_>>()?;
     if parts.is_empty() {
         return Ok(DataFrame::new_infer_height(vec![
             Column::new_empty("file".into(), &DataType::String),
@@ -165,24 +211,33 @@ pub fn samples(logs: &[LoadedLog]) -> Result<DataFrame> {
             Column::new_empty("text".into(), &DataType::String),
         ])?);
     }
-    let mut out = parts.remove(0);
-    for p in &parts {
+    let mut out = parts[0].clone();
+    for p in &parts[1..] {
         out.vstack_mut(p)?;
     }
-    // Materialize scalar columns and make chunks contiguous.
     out.rechunk_mut_par();
-    Ok(out.sort(["file", "ts_us"], SortMultipleOptions::default().with_maintain_order(true))?)
+    Ok(out)
 }
 
 /// Split a non-null series into a numeric `value` and a textual `text` column.
-fn value_text(s: &Series) -> Result<(Series, Series)> {
+fn value_text(s: &Series, with_text: bool) -> Result<(Series, Series)> {
     let n = s.len();
     let null_f = || Series::full_null("".into(), n, &DataType::Float64);
     let null_s = || Series::full_null("".into(), n, &DataType::String);
     Ok(match s.dtype() {
         DataType::Boolean => (s.cast(&DataType::Float64)?, s.cast(&DataType::String)?),
-        d if d.is_primitive_numeric() => (s.cast(&DataType::Float64)?, null_s()),
+        d if d.is_primitive_numeric() => {
+            // Non-finite numbers become NULL so aggregates skip them (as wpilog2json stats does).
+            let v = s.cast(&DataType::Float64)?;
+            let v: Float64Chunked = v
+                .f64()?
+                .iter()
+                .map(|x| x.filter(|x| x.is_finite()))
+                .collect();
+            (v.into_series(), null_s())
+        }
         DataType::String => (null_f(), s.clone()),
+        _ if !with_text => (null_f(), null_s()),
         _ => {
             let strings: Vec<String> = s
                 .iter()

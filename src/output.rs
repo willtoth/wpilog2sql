@@ -19,7 +19,9 @@ pub enum Format {
 }
 
 fn float(v: f64) -> Value {
-    Number::from_f64(v).map(Value::Number).unwrap_or(Value::Null)
+    Number::from_f64(v)
+        .map(Value::Number)
+        .unwrap_or(Value::Null)
 }
 
 pub fn any_to_json(av: &AnyValue) -> Value {
@@ -61,8 +63,16 @@ pub fn any_to_json(av: &AnyValue) -> Value {
 pub fn write(df: &mut DataFrame, fmt: Format, out: &mut impl Write) -> Result<()> {
     match fmt {
         Format::Jsonl | Format::Json => {
-            let names: Vec<String> = df.get_column_names().iter().map(|n| n.to_string()).collect();
-            let cols: Vec<Series> = df.columns().iter().map(|c| c.as_materialized_series().clone()).collect();
+            let names: Vec<String> = df
+                .get_column_names()
+                .iter()
+                .map(|n| n.to_string())
+                .collect();
+            let cols: Vec<Series> = df
+                .columns()
+                .iter()
+                .map(|c| c.as_materialized_series().clone())
+                .collect();
             if fmt == Format::Json {
                 out.write_all(b"[")?;
             }

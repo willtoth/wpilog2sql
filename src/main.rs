@@ -1,5 +1,6 @@
 mod load;
 mod output;
+mod refs;
 mod views;
 
 use std::io::{BufWriter, Read, Write};
@@ -11,13 +12,16 @@ use polars::prelude::*;
 use polars::sql::SQLContext;
 use rayon::prelude::*;
 
-use load::{EntryFilter, LoadedLog};
+use load::{EntryFilter, LoadedLog, Plan};
 use output::Format;
+use refs::{Refs, Selection};
 
 const TABLES: &str = "\
 TABLES (all files are loaded together; every table has a `file` column):
-  files    (file, path, kind, start_s, end_s, rows)
-  entries  (file, name, type, dtype, unit, metadata, count, first_s, last_s)
+  files    (file, path, kind, start_s, end_s)
+  entries  (file, name, type, unit, metadata, count, first_s, last_s, columns)
+           `columns` lists the entry's column names in `wide` (struct fields
+           are flattened, e.g. /Drive/Pose -> \"/Drive/Pose.translation.x\").
   samples  (file, t, ts_us, name, value, text)
            Long format: one row per logged value. Numbers and booleans (1/0)
            are in `value` (DOUBLE); strings in `text`; arrays and other
@@ -29,13 +33,21 @@ TABLES (all files are loaded together; every table has a `file` column):
            Same as `wide` but each entry forward-filled within its file
            (the latest known value at every timestamp).
   t is seconds (DOUBLE); ts_us is integer microseconds.
-  Struct entries are flattened: /Drive/Pose -> \"/Drive/Pose.translation.x\".
+  Only the entries a query names are loaded, so `wide` rows are the
+  timestamps of those entries. Pass --all to load every entry.
+
+  Value of X at the moments Y was logged (sample-and-hold):
+    SELECT s.t, s.value AS y, w.\"X\" FROM samples s
+    JOIN wide_ffill w ON s.file = w.file AND s.ts_us = w.ts_us
+    WHERE s.name = 'Y'
 
 SQL NOTES (Polars SQL dialect):
   Quote entry names with double quotes: SELECT \"/Robot/Voltage\" FROM wide
   String literals use single quotes:    WHERE name = '/Robot/Voltage'
   Supports JOIN, GROUP BY, HAVING, window functions (OVER), CTEs (WITH),
-  UNION, LIKE/ILIKE, regexp_like, CASE, and the usual aggregates.
+  UNION, LIKE/ILIKE, regexp_like, CASE, median, quantile_cont, and the
+  usual aggregates. Compare to a subquery with IN, not =:
+    WHERE t IN (SELECT ...)
 
 EXAMPLES:
   wpilog2sql info match.wpilog
@@ -75,6 +87,9 @@ enum Cmd {
         /// Print at most N rows
         #[arg(long, value_name = "N")]
         limit: Option<usize>,
+        /// Load every entry, not just the ones the query names
+        #[arg(long)]
+        all: bool,
     },
 }
 
@@ -91,14 +106,14 @@ struct Input {
     exclude: Vec<String>,
 }
 
-fn load_all(input: &Input) -> Result<Vec<LoadedLog>> {
+fn load_all(input: &Input, plan: &Plan) -> Result<Vec<LoadedLog>> {
     let paths = load::expand_inputs(&input.files)?;
     let labels = load::labels(&paths);
     let filter = EntryFilter::new(&input.entry, &input.exclude)?;
     paths
         .par_iter()
         .zip(labels)
-        .map(|(p, label)| load::load(p, label, &filter))
+        .map(|(p, label)| load::load(p, label, &filter, plan))
         .collect()
 }
 
@@ -115,9 +130,8 @@ fn read_sql(arg: &str) -> Result<String> {
 }
 
 /// Register only the tables the query mentions, so unused views cost nothing.
-fn context(logs: &[LoadedLog], sql: &str) -> Result<SQLContext> {
-    let lower = sql.to_ascii_lowercase();
-    let mentions = |t: &str| lower.contains(t);
+fn context(logs: &[LoadedLog], refs: &Refs) -> Result<SQLContext> {
+    let mentions = |t: &str| refs.mentions(t);
     let ctx = SQLContext::new();
     if mentions("files") {
         ctx.register("files", views::files(logs)?.lazy());
@@ -126,9 +140,9 @@ fn context(logs: &[LoadedLog], sql: &str) -> Result<SQLContext> {
         ctx.register("entries", views::entries(logs)?.lazy());
     }
     if mentions("samples") {
-        ctx.register("samples", views::samples(logs)?.lazy());
+        ctx.register("samples", views::samples(logs, refs.needs_text())?.lazy());
     }
-    if mentions("wide") {
+    if mentions("wide") || mentions("wide_ffill") {
         let wide = views::wide(logs)?;
         if mentions("wide_ffill") {
             ctx.register("wide_ffill", views::wide_ffill(wide.clone())?);
@@ -149,8 +163,8 @@ fn info(logs: &[LoadedLog]) -> Result<serde_json::Value> {
     Ok(serde_json::json!({
         "files": rows(&mut files)?,
         "tables": {
-            "files": ["file", "path", "kind", "start_s", "end_s", "rows"],
-            "entries": ["file", "name", "type", "dtype", "unit", "metadata", "count", "first_s", "last_s"],
+            "files": ["file", "path", "kind", "start_s", "end_s"],
+            "entries": ["file", "name", "type", "unit", "metadata", "count", "first_s", "last_s", "columns"],
             "samples": ["file", "t", "ts_us", "name", "value", "text"],
             "wide": "file, t, ts_us, then one column per entry name",
             "wide_ffill": "same as wide, forward-filled per file",
@@ -164,15 +178,41 @@ fn run(cli: Cli) -> Result<()> {
     let mut out = BufWriter::with_capacity(1 << 20, stdout.lock());
     match cli.cmd {
         Cmd::Info { input } => {
-            let logs = load_all(&input)?;
+            let plan = Plan {
+                data: false,
+                select: &|_| Selection::All,
+                hoot_stats: true,
+            };
+            let logs = load_all(&input, &plan)?;
             let v = info(&logs)?;
             serde_json::to_writer(&mut out, &v)?;
             out.write_all(b"\n")?;
         }
-        Cmd::Query { input, sql, format, limit } => {
+        Cmd::Query {
+            input,
+            sql,
+            format,
+            limit,
+            all,
+        } => {
             let sql = read_sql(&sql)?;
-            let logs = load_all(&input)?;
-            let mut ctx = context(&logs, &sql)?;
+            let refs = Refs::parse(&sql);
+            let select = |names: &[&str]| {
+                if all {
+                    Selection::All
+                } else {
+                    refs.select(names)
+                }
+            };
+            let plan = Plan {
+                data: ["samples", "wide", "wide_ffill"]
+                    .iter()
+                    .any(|t| refs.mentions(t)),
+                select: &select,
+                hoot_stats: refs.mentions("entries"),
+            };
+            let logs = load_all(&input, &plan)?;
+            let mut ctx = context(&logs, &refs)?;
             let mut lf = ctx.execute(&sql)?;
             if let Some(n) = limit {
                 lf = lf.limit(n as IdxSize);
@@ -187,7 +227,8 @@ fn run(cli: Cli) -> Result<()> {
 
 fn is_broken_pipe(e: &anyhow::Error) -> bool {
     e.chain().any(|c| {
-        c.downcast_ref::<std::io::Error>().is_some_and(|io| io.kind() == std::io::ErrorKind::BrokenPipe)
+        c.downcast_ref::<std::io::Error>()
+            .is_some_and(|io| io.kind() == std::io::ErrorKind::BrokenPipe)
     })
 }
 
