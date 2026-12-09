@@ -7,7 +7,6 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use globset::{GlobSet, GlobSetBuilder};
 use polars::prelude::*;
 
 use crate::refs::Selection;
@@ -61,51 +60,6 @@ pub struct Plan<'a> {
     pub data: bool,
     /// Which entries to decode, given one file's entry names.
     pub select: &'a (dyn Fn(&[&str]) -> Selection + Sync),
-}
-
-/// Include/exclude globs on entry names.
-pub struct EntryFilter {
-    include: Option<GlobSet>,
-    exclude: Option<GlobSet>,
-}
-
-impl EntryFilter {
-    pub fn new(include: &[String], exclude: &[String]) -> Result<Self> {
-        fn build(pats: &[String]) -> Result<Option<GlobSet>> {
-            if pats.is_empty() {
-                return Ok(None);
-            }
-            let mut b = GlobSetBuilder::new();
-            for p in pats {
-                // `*` matches across `/`, like wpilog2json's globs.
-                b.add(
-                    globset::GlobBuilder::new(p)
-                        .literal_separator(false)
-                        .build()
-                        .with_context(|| format!("bad glob {p:?}"))?,
-                );
-            }
-            Ok(Some(b.build()?))
-        }
-        Ok(Self {
-            include: build(include)?,
-            exclude: build(exclude)?,
-        })
-    }
-
-    pub fn wants(&self, name: &str) -> bool {
-        if let Some(inc) = &self.include
-            && !inc.is_match(name)
-        {
-            return false;
-        }
-        if let Some(exc) = &self.exclude
-            && exc.is_match(name)
-        {
-            return false;
-        }
-        true
-    }
 }
 
 /// Expand CLI file arguments: plain files, directories (recursive), and globs.
@@ -197,7 +151,7 @@ fn empty_df() -> Result<DataFrame> {
     )])?)
 }
 
-pub fn load(path: &Path, label: String, filter: &EntryFilter, plan: &Plan) -> Result<LoadedLog> {
+pub fn load(path: &Path, label: String, plan: &Plan) -> Result<LoadedLog> {
     let kind = match path
         .extension()
         .and_then(|e| e.to_str())
@@ -212,16 +166,13 @@ pub fn load(path: &Path, label: String, filter: &EntryFilter, plan: &Plan) -> Re
 
     let (entries, start_us, end_us, df) = match kind {
         Kind::Wpilog => {
-            let scan = scan_wpilog(&data, |n| filter.wants(n)).map_err(|e| err(&e))?;
-            let mut entries = scan.entries;
-            entries.retain(|e| filter.wants(&e.name));
+            let scan = scan_wpilog(&data).map_err(|e| err(&e))?;
+            let entries = scan.entries;
             let df = if plan.data {
                 let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
                 let sel = (plan.select)(&names);
-                let df = wpilog_polars::WpilogParser::from_bytes_selected(&data, |n| {
-                    filter.wants(n) && sel.wants(n)
-                })
-                .map_err(|e| err(&e))?;
+                let df = wpilog_polars::WpilogParser::from_bytes_selected(&data, |n| sel.wants(n))
+                    .map_err(|e| err(&e))?;
                 match sel {
                     Selection::All => df,
                     // Keep one row per timestamp of every entry, as a full load would.
@@ -239,7 +190,6 @@ pub fn load(path: &Path, label: String, filter: &EntryFilter, plan: &Plan) -> Re
             let entries: Vec<EntryInfo> = report
                 .schema
                 .signals()
-                .filter(|s| filter.wants(&s.name))
                 .filter_map(|s| {
                     let st = report.signal_stats.get(&s.raw_id)?;
                     Some(EntryInfo {
@@ -292,7 +242,7 @@ struct WpilogScan {
     entries: Vec<EntryInfo>,
     start_us: Option<i64>,
     end_us: Option<i64>,
-    /// Sorted distinct timestamps of data records of wanted entries.
+    /// Sorted distinct timestamps of all entry data records.
     timestamps: Vec<i64>,
 }
 
@@ -313,10 +263,10 @@ fn onto_grid(df: DataFrame, grid: Vec<i64>) -> Result<DataFrame> {
 
 /// One pass over record headers: entry list, types, metadata, counts, time span,
 /// and struct schemas (to name flattened struct columns).
-fn scan_wpilog(data: &[u8], wants: impl Fn(&str) -> bool) -> Result<WpilogScan> {
+fn scan_wpilog(data: &[u8]) -> Result<WpilogScan> {
     use wpilog_polars::datalog::DataLogReader;
     enum Slot {
-        Entry(usize, bool),
+        Entry(usize),
         Schema(String),
     }
     let mut timestamps: Vec<i64> = Vec::new();
@@ -357,14 +307,14 @@ fn scan_wpilog(data: &[u8], wants: impl Fn(&str) -> bool) -> Result<WpilogScan> 
                 if !s.metadata.is_empty() {
                     entries[i].metadata = Some(s.metadata);
                 }
-                live.insert(s.entry, Slot::Entry(i, wants(&s.name)));
+                live.insert(s.entry, Slot::Entry(i));
             } else if rec.is_finish() {
                 if let Ok(id) = rec.get_finish_entry() {
                     live.remove(&id);
                 }
             } else if rec.is_set_metadata()
                 && let Ok(md) = rec.get_set_metadata_data()
-                && let Some(Slot::Entry(i, _)) = live.get(&md.entry)
+                && let Some(Slot::Entry(i)) = live.get(&md.entry)
             {
                 entries[*i].metadata = Some(md.metadata);
             }
@@ -372,8 +322,8 @@ fn scan_wpilog(data: &[u8], wants: impl Fn(&str) -> bool) -> Result<WpilogScan> 
         }
         let t = rec.timestamp as i64;
         match live.get(&rec.entry) {
-            Some(Slot::Entry(i, wanted)) => {
-                if *wanted && timestamps.last() != Some(&t) {
+            Some(Slot::Entry(i)) => {
+                if timestamps.last() != Some(&t) {
                     timestamps.push(t);
                 }
                 let e = &mut entries[*i];

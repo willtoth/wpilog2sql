@@ -15,7 +15,7 @@ fn run(args: &[&str]) -> (i32, String, String) {
 }
 
 fn query(files: &[&std::path::Path], sql: &str) -> Vec<serde_json::Value> {
-    let mut args: Vec<String> = vec!["query".into()];
+    let mut args: Vec<String> = Vec::new();
     args.extend(files.iter().map(|f| f.to_string_lossy().into_owned()));
     args.extend(["-q".into(), sql.into()]);
     let a: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
@@ -111,35 +111,67 @@ fn arrays_and_strings_in_text() {
 }
 
 #[test]
-fn entry_filter_and_info() {
-    let f = common::sample_log("info.wpilog", 0.0);
-    let (code, out, _) = run(&["info", f.to_str().unwrap(), "-e", "/Robot/*"]);
+fn overview_groups_entries() {
+    let f = common::sample_log("overview.wpilog", 0.0);
+    let (code, out, _) = run(&[f.to_str().unwrap()]);
     assert_eq!(code, 0);
     let v: serde_json::Value = serde_json::from_str(&out).unwrap();
-    let names: Vec<&str> = v["entries"]
+    assert_eq!(v["entries"], 5);
+    assert_eq!(v["files"][0]["kind"], "wpilog");
+    let groups: Vec<(&str, u64)> = v["groups"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|e| e["name"].as_str().unwrap())
+        .map(|g| (g["group"].as_str().unwrap(), g["entries"].as_u64().unwrap()))
         .collect();
-    assert_eq!(names, ["/Robot/Voltage"]);
+    assert_eq!(
+        groups,
+        [
+            ("/Arr", 1),
+            ("/DS", 1),
+            ("/Mode", 1),
+            ("/Pose", 1),
+            ("/Robot", 1)
+        ]
+    );
+    // The suggested next query runs.
+    let next = v["next"].as_str().unwrap();
+    let rows = query(&[&f], next);
+    assert!(!rows.is_empty());
+}
+
+#[test]
+fn default_row_cap_and_limit() {
+    let mut l = common::Log::new();
+    let id = l.start("/N", "int64", "");
+    for i in 0..1500u64 {
+        l.int(id, i + 1, i as i64);
+    }
+    let f = l.save("cap.wpilog");
+    let f = f.to_str().unwrap();
+    let (code, out, err) = run(&[f, "-q", "SELECT value FROM samples"]);
+    assert_eq!(code, 0);
+    assert_eq!(out.lines().count(), 1000);
+    assert!(err.contains("1500 rows"), "{err}");
+    let (_, out, err) = run(&[f, "--limit", "0", "-q", "SELECT value FROM samples"]);
+    assert_eq!(out.lines().count(), 1500);
+    assert!(err.is_empty());
+    let (_, out, _) = run(&[f, "--limit", "3", "-q", "SELECT value FROM samples"]);
+    assert_eq!(out.lines().count(), 3);
 }
 
 #[test]
 fn errors_and_exit_codes() {
     let f = common::sample_log("err.wpilog", 0.0);
-    let (code, out, err) = run(&[
-        "query",
-        f.to_str().unwrap(),
-        "-q",
-        "SELECT nope FROM samples",
-    ]);
+    let (code, out, err) = run(&[f.to_str().unwrap(), "-q", "SELECT nope FROM samples"]);
     assert_eq!(code, 1);
     assert!(out.is_empty());
     assert!(err.starts_with("error:"));
-    let (code, _, _) = run(&["query", f.to_str().unwrap()]);
+    let (code, _, _) = run(&[]);
     assert_eq!(code, 2);
-    let (code, _, _) = run(&["query", "missing.wpilog", "-q", "SELECT 1"]);
+    let (code, _, _) = run(&[f.to_str().unwrap(), "-e", "/x"]);
+    assert_eq!(code, 2);
+    let (code, _, _) = run(&["missing.wpilog", "-q", "SELECT 1"]);
     assert_eq!(code, 1);
 }
 
@@ -179,8 +211,8 @@ fn pruned_matches_all() {
         r#"SELECT count(*) n, max("/Mode") m FROM wide_ffill WHERE t = 1.7"#,
         r#"SELECT count(*) n FROM wide WHERE "/Robot/Voltage" IS NULL"#,
     ] {
-        let pruned = query_args(&["query", f, "-q", sql]);
-        let all = query_args(&["query", f, "--all", "-q", sql]);
+        let pruned = query_args(&[f, "-q", sql]);
+        let all = query_args(&[f, "--all", "-q", sql]);
         assert_eq!(pruned, all, "query: {sql}");
     }
 }
@@ -216,13 +248,11 @@ fn hoot_entry_stats_match_samples() {
         .join("tests/fixtures/synthetic-two-double.hoot");
     let f = f.to_str().unwrap();
     let entries = query_args(&[
-        "query",
         f,
         "-q",
         "SELECT name, count, first_s, last_s FROM entries ORDER BY name",
     ]);
     let samples = query_args(&[
-        "query",
         f,
         "--all",
         "-q",

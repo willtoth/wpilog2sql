@@ -3,38 +3,43 @@ mod output;
 mod refs;
 mod views;
 
+use std::collections::BTreeMap;
 use std::io::{BufWriter, Read, Write};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result};
-use clap::{Args, Parser, Subcommand};
+use clap::Parser;
 use polars::prelude::*;
 use polars::sql::SQLContext;
 use rayon::prelude::*;
 
-use load::{EntryFilter, LoadedLog, Plan};
+use load::{LoadedLog, Plan};
 use output::Format;
 use refs::{Refs, Selection};
 
-const TABLES: &str = "\
+const DEFAULT_LIMIT: usize = 1000;
+
+const HELP: &str = "\
+START HERE:
+  wpilog2sql match.wpilog
+      Prints an overview: files, tables, and entry names grouped by prefix.
+  wpilog2sql match.wpilog -q \"SELECT name, type, count, columns FROM entries WHERE name ILIKE '%drive%'\"
+      Finds entries. Then query their data with the tables below.
+
 TABLES (all files are loaded together; every table has a `file` column):
   files    (file, path, kind, start_s, end_s)
   entries  (file, name, type, unit, metadata, count, first_s, last_s, columns)
            `columns` lists the entry's column names in `wide` (struct fields
            are flattened, e.g. /Drive/Pose -> \"/Drive/Pose.translation.x\").
   samples  (file, t, ts_us, name, value, text)
-           Long format: one row per logged value. Numbers and booleans (1/0)
-           are in `value` (DOUBLE); strings in `text`; arrays and other
-           non-scalar values as JSON in `text`.
+           One row per logged value. Numbers and booleans (1/0) are in
+           `value`; strings in `text`; arrays and structs as JSON in `text`.
   wide     (file, t, ts_us, \"<entry name>\", ...)
-           One row per distinct timestamp per file, one column per entry.
+           One row per timestamp per file, one column per entry.
            NULL where the entry was not logged at that timestamp.
   wide_ffill
-           Same as `wide` but each entry forward-filled within its file
-           (the latest known value at every timestamp).
-  t is seconds (DOUBLE); ts_us is integer microseconds.
-  Only the entries a query names are loaded, so `wide` rows are the
-  timestamps of those entries. Pass --all to load every entry.
+           Same as `wide`, with each entry holding its last known value.
+  t and *_s are seconds; ts_us is integer microseconds.
 
   Value of X at the moments Y was logged (sample-and-hold):
     SELECT s.t, s.value AS y, w.\"X\" FROM samples s
@@ -48,72 +53,42 @@ SQL NOTES (Polars SQL dialect):
   UNION, LIKE/ILIKE, regexp_like, CASE, median, quantile_cont, and the
   usual aggregates. Compare to a subquery with IN, not =:
     WHERE t IN (SELECT ...)
+  Only entries named in the query are decoded, which keeps queries fast.
 
 EXAMPLES:
-  wpilog2sql info match.wpilog
-  wpilog2sql query logs/ -q \"SELECT file, max(value) FROM samples WHERE name = '/PDP/Current' GROUP BY file\"
-  wpilog2sql query a.wpilog -q \"SELECT t, \\\"/Drive/Pose.translation.x\\\" AS x FROM wide_ffill WHERE t BETWEEN 10 AND 12\"";
+  wpilog2sql logs/ -q \"SELECT file, max(value) AS peak FROM samples WHERE name = '/PDP/Current' GROUP BY file\"
+  wpilog2sql a.wpilog -q \"SELECT t, \\\"/Drive/Pose.translation.x\\\" AS x FROM wide_ffill WHERE t BETWEEN 10 AND 12\"";
 
+/// Query WPILib .wpilog and CTRE .hoot logs with SQL. Results print as JSON.
+///
+/// Without -q, prints an overview of the files and their entries.
 #[derive(Parser)]
-#[command(
-    name = "wpilog2sql",
-    version,
-    about = "Query WPILib .wpilog and CTRE .hoot logs with SQL; results print as JSON.",
-    after_help = TABLES,
-)]
+#[command(name = "wpilog2sql", version, after_help = HELP)]
 struct Cli {
-    #[command(subcommand)]
-    cmd: Cmd,
-}
-
-#[derive(Subcommand)]
-enum Cmd {
-    /// Summarize files and entries (names, types, units, counts, time ranges) as JSON
-    Info {
-        #[command(flatten)]
-        input: Input,
-    },
-    /// Run one SQL query over the loaded logs
-    #[command(after_help = TABLES)]
-    Query {
-        #[command(flatten)]
-        input: Input,
-        /// SQL text, `@path.sql` to read from a file, or `-` for stdin
-        #[arg(short = 'q', long = "sql", value_name = "SQL")]
-        sql: String,
-        /// Output format
-        #[arg(short, long, value_enum, default_value_t = Format::Jsonl)]
-        format: Format,
-        /// Print at most N rows
-        #[arg(long, value_name = "N")]
-        limit: Option<usize>,
-        /// Load every entry, not just the ones the query names
-        #[arg(long)]
-        all: bool,
-    },
-}
-
-#[derive(Args)]
-struct Input {
     /// Log files, directories, or globs (.wpilog / .hoot)
     #[arg(required = true, value_name = "FILE")]
     files: Vec<String>,
-    /// Only load entries whose name matches GLOB (repeatable)
-    #[arg(short = 'e', long = "entry", value_name = "GLOB")]
-    entry: Vec<String>,
-    /// Skip entries whose name matches GLOB (repeatable)
-    #[arg(short = 'x', long = "exclude", value_name = "GLOB")]
-    exclude: Vec<String>,
+    /// SQL query. `@file.sql` reads it from a file, `-` from stdin
+    #[arg(short = 'q', long = "sql", value_name = "SQL")]
+    sql: Option<String>,
+    /// Output format
+    #[arg(short, long, value_enum, default_value_t = Format::Jsonl)]
+    format: Format,
+    /// Print at most N rows (0 = no limit)
+    #[arg(long, value_name = "N", default_value_t = DEFAULT_LIMIT)]
+    limit: usize,
+    /// Decode every entry instead of only the ones the query names
+    #[arg(long, hide = true)]
+    all: bool,
 }
 
-fn load_all(input: &Input, plan: &Plan) -> Result<Vec<LoadedLog>> {
-    let paths = load::expand_inputs(&input.files)?;
+fn load_all(files: &[String], plan: &Plan) -> Result<Vec<LoadedLog>> {
+    let paths = load::expand_inputs(files)?;
     let labels = load::labels(&paths);
-    let filter = EntryFilter::new(&input.entry, &input.exclude)?;
     paths
         .par_iter()
         .zip(labels)
-        .map(|(p, label)| load::load(p, label, &filter, plan))
+        .map(|(p, label)| load::load(p, label, plan))
         .collect()
 }
 
@@ -152,73 +127,115 @@ fn context(logs: &[LoadedLog], refs: &Refs) -> Result<SQLContext> {
     Ok(ctx)
 }
 
-fn info(logs: &[LoadedLog]) -> Result<serde_json::Value> {
+/// Prefix used to group entry names in the overview: `/Drive/...` -> `/Drive`,
+/// `NT:/SmartDashboard/...` -> `NT:/SmartDashboard`, hoot `device_10_...` -> `device_10`.
+fn group_of(name: &str) -> &str {
+    if let Some(first) = name.find('/') {
+        return match name[first + 1..].find('/') {
+            Some(second) => &name[..first + 1 + second],
+            None => name,
+        };
+    }
+    if let Some(rest) = name.strip_prefix("device_")
+        && let Some(end) = rest.find('_')
+        && end > 0
+        && rest[..end].bytes().all(|b| b.is_ascii_digit())
+    {
+        return &name[.."device_".len() + end];
+    }
+    name
+}
+
+fn overview(logs: &[LoadedLog]) -> Result<serde_json::Value> {
     let mut files = views::files(logs)?;
-    let mut entries = views::entries(logs)?;
-    let rows = |df: &mut DataFrame| -> Result<serde_json::Value> {
-        let mut buf = Vec::new();
-        output::write(df, Format::Json, &mut buf)?;
-        Ok(serde_json::from_slice(&buf)?)
-    };
+    let mut buf = Vec::new();
+    output::write(&mut files, Format::Json, &mut buf)?;
+    let files: serde_json::Value = serde_json::from_slice(&buf)?;
+
+    let mut groups: BTreeMap<&str, std::collections::BTreeSet<&str>> = BTreeMap::new();
+    for e in logs.iter().flat_map(|l| &l.entries) {
+        groups.entry(group_of(&e.name)).or_default().insert(&e.name);
+    }
+    let total: usize = groups.values().map(|g| g.len()).sum();
+    let groups: Vec<serde_json::Value> = groups
+        .iter()
+        .map(|(g, names)| serde_json::json!({"group": g, "entries": names.len()}))
+        .collect();
+    // Suggest searching the largest real prefix group, ending the pattern at the
+    // separator so `/Drive/%` does not also match `/DriverStation/...`.
+    let pattern = groups
+        .iter()
+        .filter(|g| g["entries"].as_u64().unwrap_or(0) > 1)
+        .max_by_key(|g| g["entries"].as_u64().unwrap_or(0))
+        .and_then(|g| g["group"].as_str())
+        .map(|g| {
+            if g.starts_with("device_") {
+                format!("{g}_%")
+            } else {
+                format!("{g}/%")
+            }
+        })
+        .unwrap_or_else(|| "%".to_string());
     Ok(serde_json::json!({
-        "files": rows(&mut files)?,
+        "files": files,
+        "entries": total,
+        "groups": groups,
         "tables": {
             "files": ["file", "path", "kind", "start_s", "end_s"],
             "entries": ["file", "name", "type", "unit", "metadata", "count", "first_s", "last_s", "columns"],
             "samples": ["file", "t", "ts_us", "name", "value", "text"],
-            "wide": "file, t, ts_us, then one column per entry name",
-            "wide_ffill": "same as wide, forward-filled per file",
+            "wide": "file, t, ts_us, then one column per entry",
+            "wide_ffill": "same as wide, each entry holding its last known value",
         },
-        "entries": rows(&mut entries)?,
+        "next": format!(
+            "SELECT name, type, count, columns FROM entries WHERE name LIKE '{pattern}'"
+        ),
     }))
 }
 
 fn run(cli: Cli) -> Result<()> {
     let stdout = std::io::stdout();
     let mut out = BufWriter::with_capacity(1 << 20, stdout.lock());
-    match cli.cmd {
-        Cmd::Info { input } => {
-            let plan = Plan {
-                data: false,
-                select: &|_| Selection::All,
-            };
-            let logs = load_all(&input, &plan)?;
-            let v = info(&logs)?;
-            serde_json::to_writer(&mut out, &v)?;
-            out.write_all(b"\n")?;
+    let Some(sql) = &cli.sql else {
+        let plan = Plan {
+            data: false,
+            select: &|_| Selection::All,
+        };
+        let logs = load_all(&cli.files, &plan)?;
+        serde_json::to_writer(&mut out, &overview(&logs)?)?;
+        out.write_all(b"\n")?;
+        out.flush()?;
+        return Ok(());
+    };
+
+    let sql = read_sql(sql)?;
+    let refs = Refs::parse(&sql);
+    let all = cli.all;
+    let select = |names: &[&str]| {
+        if all {
+            Selection::All
+        } else {
+            refs.select(names)
         }
-        Cmd::Query {
-            input,
-            sql,
-            format,
-            limit,
-            all,
-        } => {
-            let sql = read_sql(&sql)?;
-            let refs = Refs::parse(&sql);
-            let select = |names: &[&str]| {
-                if all {
-                    Selection::All
-                } else {
-                    refs.select(names)
-                }
-            };
-            let plan = Plan {
-                data: ["samples", "wide", "wide_ffill"]
-                    .iter()
-                    .any(|t| refs.mentions(t)),
-                select: &select,
-            };
-            let logs = load_all(&input, &plan)?;
-            let mut ctx = context(&logs, &refs)?;
-            let mut lf = ctx.execute(&sql)?;
-            if let Some(n) = limit {
-                lf = lf.limit(n as IdxSize);
-            }
-            let mut df = lf.collect()?;
-            output::write(&mut df, format, &mut out)?;
-        }
+    };
+    let plan = Plan {
+        data: ["samples", "wide", "wide_ffill"]
+            .iter()
+            .any(|t| refs.mentions(t)),
+        select: &select,
+    };
+    let logs = load_all(&cli.files, &plan)?;
+    let mut ctx = context(&logs, &refs)?;
+    let mut df = ctx.execute(&sql)?.collect()?;
+    if cli.limit > 0 && df.height() > cli.limit {
+        eprintln!(
+            "note: {} rows, showing the first {}; use --limit N (0 for all)",
+            df.height(),
+            cli.limit
+        );
+        df = df.head(Some(cli.limit));
     }
+    output::write(&mut df, cli.format, &mut out)?;
     out.flush()?;
     Ok(())
 }
@@ -239,5 +256,20 @@ fn main() -> ExitCode {
             eprintln!("error: {e:#}");
             ExitCode::from(1)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::group_of;
+
+    #[test]
+    fn groups() {
+        assert_eq!(group_of("/Drive/Module0/Speed"), "/Drive");
+        assert_eq!(group_of("/Timestamp"), "/Timestamp");
+        assert_eq!(group_of("NT:/SmartDashboard/x"), "NT:/SmartDashboard");
+        assert_eq!(group_of("device_10_supply_current"), "device_10");
+        assert_eq!(group_of("device_x_y"), "device_x_y");
+        assert_eq!(group_of("RobotEnable"), "RobotEnable");
     }
 }
