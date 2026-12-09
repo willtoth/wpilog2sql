@@ -3784,7 +3784,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 [[package]]
 name = "wpilog-polars"
 version = "0.1.0"
-source = "git+https://github.com/willtoth/wpilog-polars?rev=f674f122abebe5f72e0e0535a145cddefe9e66bd#f674f122abebe5f72e0e0535a145cddefe9e66bd"
+source = "git+https://github.com/willtoth/wpilog-polars?rev=15c264cc1533d3f3877bf7b6c575ed5ba2220b0e#15c264cc1533d3f3877bf7b6c575ed5ba2220b0e"
 dependencies = [
  "anyhow",
  "byteorder",

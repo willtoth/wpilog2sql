@@ -16,9 +16,7 @@ polars = { version = "0.55.2", default-features = false, features = [
     "lazy", "sql", "json", "csv", "diagonal_concat", "dtype-struct", "fmt",
     "cum_agg", "abs", "round_series", "is_in", "strings", "rank", "interpolate",
 ] }
-# `selected-entries` branch (willtoth/wpilog-polars#2): adds from_bytes_selected.
-# Bump to the merge commit on main once that PR lands.
-wpilog-polars = { git = "https://github.com/willtoth/wpilog-polars", rev = "f674f122abebe5f72e0e0535a145cddefe9e66bd" }
+wpilog-polars = { git = "https://github.com/willtoth/wpilog-polars", rev = "15c264cc1533d3f3877bf7b6c575ed5ba2220b0e" }
 hoot-polars = { git = "https://github.com/willtoth/hoot-polars", rev = "25b10bfc5d03bb92200e3aa092fa4061ca5cc415" }
 
 [profile.release]
