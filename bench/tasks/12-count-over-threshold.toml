@@ -1,0 +1,14 @@
+title = "Samples above a threshold"
+category = "aggregate"
+favors = "sql"
+files = ["e11.akit"]
+prompt = "How many logged samples of the flywheel stator current (/Flywheels/CurrentStatorAmps) were above 60 A?"
+answer = { count = "number" }
+json = '''
+wpilog2json read {e11.akit} -e /Flywheels/CurrentStatorAmps | jq -s -c '{count: map(select(.value > 60)) | length}'
+'''
+sql = '''
+wpilog2sql {e11.akit} -q - <<'SQL'
+SELECT count(*) AS count FROM samples WHERE name = '/Flywheels/CurrentStatorAmps' AND value > 60
+SQL
+'''

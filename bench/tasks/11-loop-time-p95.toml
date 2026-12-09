@@ -1,0 +1,15 @@
+title = "95th percentile loop time"
+category = "aggregate"
+favors = "sql"
+files = ["e11.akit"]
+prompt = "What is the 95th percentile of /RealOutputs/LoggedRobot/LogPeriodicMS? Use linear interpolation between samples (the numpy default)."
+answer = { p95 = "number" }
+tol = 0.001
+json = '''
+wpilog2json read {e11.akit} -e /RealOutputs/LoggedRobot/LogPeriodicMS | jq -s -c '[.[].value] | sort | (0.95 * (length - 1)) as $p | ($p | floor) as $lo | ($p | ceil) as $hi | {p95: (.[$lo] + (.[$hi] - .[$lo]) * ($p - $lo))}'
+'''
+sql = '''
+wpilog2sql {e11.akit} -q - <<'SQL'
+SELECT quantile_cont(value, 0.95) AS p95 FROM samples WHERE name = '/RealOutputs/LoggedRobot/LogPeriodicMS'
+SQL
+'''

@@ -1,0 +1,21 @@
+title = "Teleop start to first turret on-target"
+category = "event"
+favors = "sql"
+files = ["e11.akit"]
+prompt = "How many seconds after teleop started (enabled and not autonomous) was /RealOutputs/Turret/AtTarget first logged as true?"
+answer = { delay_s = "number" }
+tol = 0.001
+json = '''
+F={e11.akit}
+T0=$(wpilog2json read "$F" -e /DriverStation/Enabled -e /DriverStation/Autonomous | jq -s 'sort_by(.t) | reduce .[] as $r ({en: false, au: false, t0: null}; (if $r.name == "/DriverStation/Enabled" then .en = $r.value else .au = $r.value end) | if .t0 == null and .en and (.au | not) then .t0 = $r.t else . end) | .t0')
+wpilog2json read "$F" -e /RealOutputs/Turret/AtTarget --start "$T0" | jq -s -c --argjson t0 "$T0" 'map(select(.value == true)) | sort_by(.t) | {delay_s: (first.t - $t0)}'
+'''
+sql = '''
+wpilog2sql {e11.akit} -q - <<'SQL'
+WITH tele AS (
+  SELECT min(t) AS t0 FROM wide_ffill WHERE "/DriverStation/Enabled" AND NOT "/DriverStation/Autonomous"
+)
+SELECT min(s.t) - min(tele.t0) AS delay_s FROM samples s CROSS JOIN tele
+WHERE s.name = '/RealOutputs/Turret/AtTarget' AND s.value = 1 AND s.t >= tele.t0
+SQL
+'''

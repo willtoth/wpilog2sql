@@ -1,0 +1,19 @@
+title = "Largest gap in voltage logging while enabled"
+category = "data quality"
+favors = "tie"
+files = ["e11.akit"]
+prompt = "While the robot was enabled, what was the longest gap between consecutive battery voltage readings (/PowerDistribution/Voltage)? Give the time of the reading where the gap starts and the gap length in seconds. Only count gaps that start while the robot is enabled."
+answer = { start_s = "number", gap_s = "number" }
+tol = 0.001
+json = '''
+wpilog2json read {e11.akit} -e /DriverStation/Enabled -e /PowerDistribution/Voltage | jq -s -c 'sort_by([.t, (if .name == "/DriverStation/Enabled" then 0 else 1 end)]) | reduce .[] as $r ({en: false, prev: null, best: null}; if $r.name == "/DriverStation/Enabled" then .en = $r.value else (if .prev != null and .prev.en and (.best == null or ($r.t - .prev.t) > .best.gap_s) then .best = {start_s: .prev.t, gap_s: ($r.t - .prev.t)} else . end) | .prev = {t: $r.t, en: .en} end) | .best'
+'''
+sql = '''
+wpilog2sql {e11.akit} -q - <<'SQL'
+SELECT s.t AS start_s, s.next_t - s.t AS gap_s
+FROM (SELECT file, t, ts_us, lead(t) OVER (ORDER BY t) AS next_t FROM samples WHERE name = '/PowerDistribution/Voltage') s
+JOIN wide_ffill w ON s.file = w.file AND s.ts_us = w.ts_us
+WHERE w."/DriverStation/Enabled" AND s.next_t IS NOT NULL
+ORDER BY gap_s DESC LIMIT 1
+SQL
+'''

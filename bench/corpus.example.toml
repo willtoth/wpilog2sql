@@ -1,0 +1,24 @@
+# Copy to bench/local/corpus.toml (gitignored) and point it at your logs.
+# Relative tool paths are resolved from the repository root.
+
+# Git Bash on Windows; any bash elsewhere.
+bash = "C:/Program Files/Git/bin/bash.exe"
+
+[tools]
+wpilog2json = "bench/local/tools/wpilog2json.exe"   # github.com/tervay/wpilog2json releases
+jq = "bench/local/tools/jq.exe"                     # github.com/jqlang/jq releases
+wpilog2sql = "target/release/wpilog2sql.exe"        # cargo build --release
+
+[files]
+# One match: AdvantageKit log plus the two CTRE hoot logs.
+"e11.akit" = "C:/logs/E11/akit_e11.wpilog"
+"e11.can"  = "C:/logs/E11/E11_canivore.hoot"
+"e11.rio"  = "C:/logs/E11/E11_rio.hoot"
+# A CANivore log that CTRE owlet can also read (wpilog2json converts .hoot with owlet).
+"e13.can"  = "C:/logs/E13/E13_canivore.hoot"
+# Several matches for the multi-file tasks.
+elims = [
+  "C:/logs/E3/akit_e3.wpilog",
+  "C:/logs/E8/akit_e8.wpilog",
+  "C:/logs/E11/akit_e11.wpilog",
+]

@@ -1,0 +1,24 @@
+title = "Hottest motor on the CANivore"
+category = "across entries"
+favors = "sql"
+files = ["e13.can"]
+# owlet (used by wpilog2json for .hoot) stops converting this log at 456.6 s while the
+# match runs to ~584 s, so the expected answer comes from hoot-polars, which reads it all.
+expected_from = "sql"
+prompt = "Which TalonFX motor(s) on the CANivore reached the highest device temperature (not the ancillary or fault signals), and what was it in degrees C? Give CAN IDs; include every motor that tied for the highest."
+rows = true
+answer = { id = "number", temp_c = "number" }
+tol = 0.01
+json = '''
+wpilog2json stats {e13.can} -e 'Phoenix6/TalonFX-*/DeviceTemp' 2>/dev/null | jq -s -c '(map(.max) | max) as $m | map(select(.max == $m))[] | {id: (.name | capture("TalonFX-(?<id>[0-9]+)").id | tonumber), temp_c: .max}'
+'''
+sql = '''
+wpilog2sql {e13.can} -q - <<'SQL'
+WITH temps AS (
+  SELECT CAST(split_part(n, '_', 2) AS INT) AS id, mx AS temp_c
+  FROM (SELECT name AS n, max(value) AS mx FROM samples WHERE name LIKE 'device_%_device_temp' GROUP BY name)
+  WHERE n NOT LIKE '%fault%' AND n NOT LIKE '%ancillary%'
+)
+SELECT id, temp_c FROM temps WHERE temp_c IN (SELECT max(temp_c) FROM temps) ORDER BY id
+SQL
+'''

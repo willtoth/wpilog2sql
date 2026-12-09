@@ -1,0 +1,17 @@
+title = "Peak drive current during autonomous"
+category = "robot state"
+favors = "sql"
+files = ["e11.akit"]
+prompt = "What was the peak drive current of swerve module 2 (/Drive/Module2/DriveCurrentAmps) while the robot was enabled in autonomous?"
+answer = { amps = "number" }
+tol = 0.01
+json = '''
+wpilog2json read {e11.akit} -e /DriverStation/Enabled -e /DriverStation/Autonomous -e /Drive/Module2/DriveCurrentAmps | jq -s -c 'sort_by([.t, (if (.name | startswith("/DriverStation")) then 0 else 1 end)]) | reduce .[] as $r ({en: false, au: false, mx: null}; if $r.name == "/DriverStation/Enabled" then .en = $r.value elif $r.name == "/DriverStation/Autonomous" then .au = $r.value elif .en and .au then .mx = ([.mx, $r.value] | max) else . end) | {amps: .mx}'
+'''
+sql = '''
+wpilog2sql {e11.akit} -q - <<'SQL'
+SELECT max(s.value) AS amps FROM samples s
+JOIN wide_ffill w ON s.file = w.file AND s.ts_us = w.ts_us
+WHERE s.name = '/Drive/Module2/DriveCurrentAmps' AND w."/DriverStation/Enabled" AND w."/DriverStation/Autonomous"
+SQL
+'''

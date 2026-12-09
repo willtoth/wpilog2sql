@@ -1,0 +1,19 @@
+title = "Total time enabled"
+category = "duration"
+favors = "sql"
+files = ["e11.akit"]
+prompt = "In total, how many seconds was the robot enabled?"
+answer = { seconds = "number" }
+tol = 0.01
+json = '''
+F={e11.akit}
+END=$(wpilog2json info "$F" | jq .end)
+wpilog2json read "$F" -e /DriverStation/Enabled | jq -s -c --argjson end "$END" 'sort_by(.t) | . as $r | {seconds: ([range(0; length) | select($r[.].value) | (if . + 1 < ($r | length) then $r[. + 1].t else $end end) - $r[.].t] | add)}'
+'''
+sql = '''
+wpilog2sql {e11.akit} -q - <<'SQL'
+SELECT sum(CASE WHEN e.value = 1 THEN coalesce(e.next_t, f.end_s) - e.t ELSE 0 END) AS seconds
+FROM (SELECT t, value, lead(t) OVER (ORDER BY t) AS next_t FROM samples WHERE name = '/DriverStation/Enabled') e
+CROSS JOIN files f
+SQL
+'''

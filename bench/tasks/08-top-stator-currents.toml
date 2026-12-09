@@ -1,0 +1,18 @@
+title = "Top 3 motors by peak stator current"
+category = "across entries"
+favors = "tie"
+files = ["e11.akit"]
+prompt = "Which three entries ending in CurrentStatorAmps had the highest peak values, and what were the peaks? Highest first; list ties alphabetically by name."
+rows = true
+ordered = true
+answer = { name = "string", max = "number" }
+tol = 0.01
+json = '''
+wpilog2json stats {e11.akit} -e '*CurrentStatorAmps' | jq -s -c 'sort_by(-.max, .name) | .[:3][] | {name, max}'
+'''
+sql = '''
+wpilog2sql {e11.akit} -q - <<'SQL'
+SELECT name, max(value) AS max FROM samples WHERE name LIKE '%CurrentStatorAmps'
+GROUP BY name ORDER BY max DESC, name LIMIT 3
+SQL
+'''

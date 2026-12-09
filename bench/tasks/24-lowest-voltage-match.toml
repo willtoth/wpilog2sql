@@ -1,0 +1,18 @@
+title = "Match with the lowest battery voltage"
+category = "multi-file"
+favors = "sql"
+files = ["elims"]
+prompt = "Across these match logs, which match had the lowest battery voltage (/PowerDistribution/Voltage), and what was it? Ignore readings of exactly 0 V. Identify the match by its log file name."
+answer = { file = "file", volts = "number" }
+tol = 0.001
+json = '''
+for f in {elims}; do
+  wpilog2json read "$f" -e /PowerDistribution/Voltage | jq -s -c --arg f "${f##*/}" '{file: $f, volts: ([.[].value | select(. > 0)] | min)}'
+done | jq -s -c 'min_by(.volts)'
+'''
+sql = '''
+wpilog2sql {elims} -q - <<'SQL'
+SELECT file, min(value) AS volts FROM samples WHERE name = '/PowerDistribution/Voltage' AND value > 0
+GROUP BY file ORDER BY volts LIMIT 1
+SQL
+'''

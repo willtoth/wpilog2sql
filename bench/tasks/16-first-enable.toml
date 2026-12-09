@@ -1,0 +1,15 @@
+title = "First enable"
+category = "event"
+favors = "tie"
+files = ["e11.akit"]
+prompt = "At what log time was the robot first enabled?"
+answer = { t = "number" }
+tol = 0.001
+json = '''
+wpilog2json read {e11.akit} -e /DriverStation/Enabled | jq -s -c 'map(select(.value == true)) | sort_by(.t) | {t: first.t}'
+'''
+sql = '''
+wpilog2sql {e11.akit} -q - <<'SQL'
+SELECT min(t) AS t FROM samples WHERE name = '/DriverStation/Enabled' AND value = 1
+SQL
+'''

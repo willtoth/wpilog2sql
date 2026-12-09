@@ -1,0 +1,20 @@
+title = "Time a motor saw under 10 V (hoot)"
+category = "hoot"
+favors = "sql"
+files = ["e13.can"]
+# owlet (used by wpilog2json for .hoot) stops converting this log at 456.6 s while the
+# match runs to ~584 s, so the expected answer comes from hoot-polars, which reads it all.
+expected_from = "sql"
+prompt = "For how many seconds was the supply voltage of the TalonFX with CAN ID 10 below 10 V? Treat each reading as holding until the next one."
+answer = { seconds = "number" }
+tol = 0.01
+json = '''
+wpilog2json read {e13.can} -e Phoenix6/TalonFX-10/SupplyVoltage 2>/dev/null | jq -s -c 'sort_by(.t) | {seconds: ([range(0; length - 1) as $i | select(.[$i].value < 10) | .[$i + 1].t - .[$i].t] | add)}'
+'''
+sql = '''
+wpilog2sql {e13.can} -q - <<'SQL'
+SELECT sum(dt) AS seconds FROM (
+  SELECT value, lead(t) OVER (ORDER BY t) - t AS dt FROM samples WHERE name = 'device_10_supply_voltage'
+) WHERE value < 10
+SQL
+'''

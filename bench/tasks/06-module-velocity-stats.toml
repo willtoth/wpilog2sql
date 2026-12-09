@@ -1,0 +1,16 @@
+title = "Min, max and mean of one entry"
+category = "single-entry stats"
+favors = "json"
+files = ["e11.akit"]
+prompt = "What were the minimum, maximum and mean drive velocity of swerve module 0 (rad/s) over the whole log?"
+answer = { min = "number", max = "number", mean = "number" }
+tol = 0.001
+json = '''
+wpilog2json stats {e11.akit} -e /Drive/Module0/DriveVelocityRadPerSec | jq -c '{min, max, mean}'
+'''
+sql = '''
+wpilog2sql {e11.akit} -q - <<'SQL'
+SELECT min(value) AS min, max(value) AS max, avg(value) AS mean
+FROM samples WHERE name = '/Drive/Module0/DriveVelocityRadPerSec'
+SQL
+'''

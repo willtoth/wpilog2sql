@@ -1,0 +1,18 @@
+title = "Robot position when teleop started"
+category = "two signals"
+favors = "sql"
+files = ["e11.akit"]
+prompt = "Where was the robot (/RealOutputs/Odometry/Robot, x and y in meters) at the moment teleop started (the robot enabled and not in autonomous)?"
+answer = { x = "number", y = "number" }
+tol = 0.001
+json = '''
+F={e11.akit}
+T0=$(wpilog2json read "$F" -e /DriverStation/Enabled -e /DriverStation/Autonomous | jq -s 'sort_by(.t) | reduce .[] as $r ({en: false, au: false, t0: null}; (if $r.name == "/DriverStation/Enabled" then .en = $r.value else .au = $r.value end) | if .t0 == null and .en and (.au | not) then .t0 = $r.t else . end) | .t0')
+wpilog2json snapshot "$F" --at "$T0" -e /RealOutputs/Odometry/Robot | jq -c '{x: .value.translation.x, y: .value.translation.y}'
+'''
+sql = '''
+wpilog2sql {e11.akit} -q - <<'SQL'
+SELECT "/RealOutputs/Odometry/Robot.translation.x" AS x, "/RealOutputs/Odometry/Robot.translation.y" AS y
+FROM wide_ffill WHERE "/DriverStation/Enabled" AND NOT "/DriverStation/Autonomous" ORDER BY t LIMIT 1
+SQL
+'''

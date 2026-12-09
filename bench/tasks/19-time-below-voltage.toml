@@ -1,0 +1,17 @@
+title = "Time below 9 V"
+category = "duration"
+favors = "sql"
+files = ["e11.akit"]
+prompt = "For how many seconds was the battery voltage (/PowerDistribution/Voltage) below 9 V? Treat each reading as holding until the next one, and ignore readings of exactly 0 V."
+answer = { seconds = "number" }
+tol = 0.01
+json = '''
+wpilog2json read {e11.akit} -e /PowerDistribution/Voltage | jq -s -c 'sort_by(.t) | {seconds: ([range(0; length - 1) as $i | select(.[$i].value > 0 and .[$i].value < 9) | .[$i + 1].t - .[$i].t] | add)}'
+'''
+sql = '''
+wpilog2sql {e11.akit} -q - <<'SQL'
+SELECT sum(dt) AS seconds FROM (
+  SELECT value, lead(t) OVER (ORDER BY t) - t AS dt FROM samples WHERE name = '/PowerDistribution/Voltage'
+) WHERE value > 0 AND value < 9
+SQL
+'''

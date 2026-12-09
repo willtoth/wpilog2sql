@@ -1,0 +1,15 @@
+title = "Find the supply-current entries"
+category = "discovery"
+favors = "tie"
+files = ["e11.akit"]
+prompt = "Which entries in this log record motor supply current? List every entry name."
+rows = true
+answer = { name = "string" }
+json = '''
+wpilog2json info {e11.akit} | jq -c '.entries[] | select(.name | endswith("CurrentSupplyAmps")) | {name}'
+'''
+sql = '''
+wpilog2sql {e11.akit} -q - <<'SQL'
+SELECT name FROM entries WHERE name LIKE '%CurrentSupplyAmps' ORDER BY name
+SQL
+'''

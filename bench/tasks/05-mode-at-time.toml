@@ -1,0 +1,15 @@
+title = "Robot mode at a time"
+category = "point lookup"
+favors = "json"
+files = ["e11.akit"]
+prompt = "At log time 400 s, was the robot enabled, and was it in autonomous mode?"
+answer = { enabled = "bool", autonomous = "bool" }
+json = '''
+wpilog2json snapshot {e11.akit} --at 400 -e /DriverStation/Enabled -e /DriverStation/Autonomous | jq -s -c 'map({(.name | split("/") | last | ascii_downcase): .value}) | add'
+'''
+sql = '''
+wpilog2sql {e11.akit} -q - <<'SQL'
+SELECT "/DriverStation/Enabled" AS enabled, "/DriverStation/Autonomous" AS autonomous
+FROM wide_ffill WHERE t <= 400 ORDER BY t DESC LIMIT 1
+SQL
+'''

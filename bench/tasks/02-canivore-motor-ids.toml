@@ -1,0 +1,15 @@
+title = "List the TalonFX motors on the CANivore"
+category = "discovery"
+favors = "tie"
+files = ["e13.can"]
+prompt = "Which TalonFX motor controllers appear in this CANivore log? List their CAN IDs."
+rows = true
+answer = { id = "number" }
+json = '''
+wpilog2json info {e13.can} | jq -c '[.entries[].name | capture("^Phoenix6/TalonFX-(?<id>[0-9]+)/") | .id | tonumber] | unique | .[] | {id: .}'
+'''
+sql = '''
+wpilog2sql {e13.can} -q - <<'SQL'
+SELECT DISTINCT CAST(split_part(name, '_', 2) AS INT) AS id FROM entries WHERE name LIKE 'device_%' ORDER BY id
+SQL
+'''

@@ -1,0 +1,17 @@
+title = "Lowest voltage while flywheel current is high"
+category = "two signals"
+favors = "sql"
+files = ["e11.akit"]
+prompt = "Looking only at moments when a flywheel stator current reading (/Flywheels/CurrentStatorAmps) was above 80 A, what was the lowest battery voltage (/PowerDistribution/Voltage, most recent reading at that moment)? Ignore readings of exactly 0 V."
+answer = { volts = "number" }
+tol = 0.001
+json = '''
+wpilog2json read {e11.akit} -e /PowerDistribution/Voltage -e /Flywheels/CurrentStatorAmps | jq -s -c 'sort_by([.t, (if .name == "/PowerDistribution/Voltage" then 0 else 1 end)]) | reduce .[] as $r ({v: null, mn: null}; if $r.name == "/PowerDistribution/Voltage" then .v = $r.value elif $r.value > 80 and .v != null and .v > 0 then .mn = ([.mn, .v] | map(select(. != null)) | min) else . end) | {volts: .mn}'
+'''
+sql = '''
+wpilog2sql {e11.akit} -q - <<'SQL'
+SELECT min(w."/PowerDistribution/Voltage") AS volts FROM samples s
+JOIN wide_ffill w ON s.file = w.file AND s.ts_us = w.ts_us
+WHERE s.name = '/Flywheels/CurrentStatorAmps' AND s.value > 80 AND w."/PowerDistribution/Voltage" > 0
+SQL
+'''

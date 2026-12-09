@@ -1,0 +1,19 @@
+title = "Motors over a supply-current limit"
+category = "multi-file"
+favors = "sql"
+files = ["elims"]
+prompt = "In which matches did any motor's supply current (entries ending in CurrentSupplyAmps) exceed 90 A? List each match and entry that did, with its peak."
+rows = true
+answer = { file = "file", name = "string", max = "number" }
+tol = 0.01
+json = '''
+for f in {elims}; do
+  wpilog2json stats "$f" -e '*CurrentSupplyAmps' | jq -c --arg f "${f##*/}" 'select(.max > 90) | {file: $f, name, max}'
+done
+'''
+sql = '''
+wpilog2sql {elims} -q - <<'SQL'
+SELECT file, name, max(value) AS max FROM samples WHERE name LIKE '%CurrentSupplyAmps'
+GROUP BY file, name HAVING max(value) > 90 ORDER BY file, name
+SQL
+'''

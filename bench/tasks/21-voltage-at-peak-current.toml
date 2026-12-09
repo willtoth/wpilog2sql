@@ -1,0 +1,18 @@
+title = "Battery voltage at peak flywheel current"
+category = "two signals"
+favors = "sql"
+files = ["e11.akit"]
+prompt = "When the flywheel stator current (/Flywheels/CurrentStatorAmps) hit its peak, what was the most recent battery voltage reading (/PowerDistribution/Voltage)? Give the time of the peak, the peak current, and the voltage. If the peak occurs more than once, use the first."
+answer = { t = "number", amps = "number", volts = "number" }
+tol = 0.001
+json = '''
+F={e11.akit}
+T=$(wpilog2json read "$F" -e /Flywheels/CurrentStatorAmps | jq -s 'sort_by(-.value, .t) | first | .t')
+wpilog2json snapshot "$F" --at "$T" -e /Flywheels/CurrentStatorAmps -e /PowerDistribution/Voltage | jq -s -c --argjson t "$T" '{t: $t, amps: (.[] | select(.name == "/Flywheels/CurrentStatorAmps") | .value), volts: (.[] | select(.name == "/PowerDistribution/Voltage") | .value)}'
+'''
+sql = '''
+wpilog2sql {e11.akit} -q - <<'SQL'
+SELECT t, "/Flywheels/CurrentStatorAmps" AS amps, "/PowerDistribution/Voltage" AS volts FROM wide_ffill
+WHERE t IN (SELECT t FROM samples WHERE name = '/Flywheels/CurrentStatorAmps' ORDER BY value DESC, t LIMIT 1)
+SQL
+'''

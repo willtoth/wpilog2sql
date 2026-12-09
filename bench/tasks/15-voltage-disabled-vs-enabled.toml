@@ -1,0 +1,18 @@
+title = "Lowest voltage, disabled vs enabled"
+category = "robot state"
+favors = "sql"
+files = ["e11.akit"]
+prompt = "What was the lowest battery voltage (/PowerDistribution/Voltage) while the robot was disabled, and while it was enabled? Ignore readings of exactly 0 V."
+answer = { disabled_min = "number", enabled_min = "number" }
+tol = 0.001
+json = '''
+wpilog2json read {e11.akit} -e /DriverStation/Enabled -e /PowerDistribution/Voltage | jq -s -c 'sort_by([.t, (if .name == "/DriverStation/Enabled" then 0 else 1 end)]) | reduce .[] as $r ({en: null, d: null, e: null}; if $r.name == "/DriverStation/Enabled" then .en = $r.value elif $r.value <= 0 or .en == null then . elif .en then .e = ([.e, $r.value] | map(select(. != null)) | min) else .d = ([.d, $r.value] | map(select(. != null)) | min) end) | {disabled_min: .d, enabled_min: .e}'
+'''
+sql = '''
+wpilog2sql {e11.akit} -q - <<'SQL'
+SELECT min(CASE WHEN NOT w."/DriverStation/Enabled" THEN s.value END) AS disabled_min,
+       min(CASE WHEN w."/DriverStation/Enabled" THEN s.value END) AS enabled_min
+FROM samples s JOIN wide_ffill w ON s.file = w.file AND s.ts_us = w.ts_us
+WHERE s.name = '/PowerDistribution/Voltage' AND s.value > 0
+SQL
+'''

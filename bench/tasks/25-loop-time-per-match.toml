@@ -1,0 +1,20 @@
+title = "Mean loop time per match"
+category = "multi-file"
+favors = "sql"
+files = ["elims"]
+prompt = "For each match log, what was the mean of /RealOutputs/LoggedRobot/LogPeriodicMS? List them from slowest to fastest."
+rows = true
+ordered = true
+answer = { file = "file", mean_ms = "number" }
+tol = 0.001
+json = '''
+for f in {elims}; do
+  wpilog2json stats "$f" -e /RealOutputs/LoggedRobot/LogPeriodicMS | jq -c --arg f "${f##*/}" '{file: $f, mean_ms: .mean}'
+done | jq -s -c 'sort_by(-.mean_ms) | .[]'
+'''
+sql = '''
+wpilog2sql {elims} -q - <<'SQL'
+SELECT file, avg(value) AS mean_ms FROM samples WHERE name = '/RealOutputs/LoggedRobot/LogPeriodicMS'
+GROUP BY file ORDER BY mean_ms DESC
+SQL
+'''

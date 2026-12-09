@@ -1,0 +1,15 @@
+title = "Log time range"
+category = "discovery"
+favors = "tie"
+files = ["e11.akit"]
+prompt = "What time range does this log cover? Give the first and last timestamps in seconds."
+answer = { start_s = "number", end_s = "number" }
+tol = 0.001
+json = '''
+wpilog2json info {e11.akit} | jq -c '{start_s: .start, end_s: .end}'
+'''
+sql = '''
+wpilog2sql {e11.akit} -q - <<'SQL'
+SELECT start_s, end_s FROM files
+SQL
+'''

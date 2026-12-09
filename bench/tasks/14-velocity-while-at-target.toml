@@ -1,0 +1,17 @@
+title = "Mean flywheel speed while at target"
+category = "robot state"
+favors = "sql"
+files = ["e11.akit"]
+prompt = "What was the mean of the logged /Flywheels/Velocity samples taken while /RealOutputs/Flywheels/AtTarget was true?"
+answer = { mean = "number" }
+tol = 0.001
+json = '''
+wpilog2json read {e11.akit} -e /RealOutputs/Flywheels/AtTarget -e /Flywheels/Velocity | jq -s -c 'sort_by([.t, (if .name == "/RealOutputs/Flywheels/AtTarget" then 0 else 1 end)]) | reduce .[] as $r ({at: false, sum: 0, n: 0}; if $r.name == "/RealOutputs/Flywheels/AtTarget" then .at = $r.value elif .at then .sum += $r.value | .n += 1 else . end) | {mean: (.sum / .n)}'
+'''
+sql = '''
+wpilog2sql {e11.akit} -q - <<'SQL'
+SELECT avg(s.value) AS mean FROM samples s
+JOIN wide_ffill w ON s.file = w.file AND s.ts_us = w.ts_us
+WHERE s.name = '/Flywheels/Velocity' AND w."/RealOutputs/Flywheels/AtTarget"
+SQL
+'''

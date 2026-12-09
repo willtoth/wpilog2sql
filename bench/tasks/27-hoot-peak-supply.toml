@@ -1,0 +1,15 @@
+title = "Peak supply current of one motor (hoot)"
+category = "hoot"
+favors = "tie"
+files = ["e13.can"]
+prompt = "What was the peak supply current of the TalonFX with CAN ID 13, in amps?"
+answer = { amps = "number" }
+tol = 0.01
+json = '''
+wpilog2json stats {e13.can} -e Phoenix6/TalonFX-13/SupplyCurrent 2>/dev/null | jq -c '{amps: .max}'
+'''
+sql = '''
+wpilog2sql {e13.can} -q - <<'SQL'
+SELECT max(value) AS amps FROM samples WHERE name = 'device_13_supply_current'
+SQL
+'''

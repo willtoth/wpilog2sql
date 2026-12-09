@@ -1,0 +1,15 @@
+title = "Median battery voltage, ignoring zeros"
+category = "aggregate"
+favors = "sql"
+files = ["e11.akit"]
+prompt = "What was the median battery voltage (/PowerDistribution/Voltage)? Ignore readings of exactly 0 V."
+answer = { median = "number" }
+tol = 0.001
+json = '''
+wpilog2json read {e11.akit} -e /PowerDistribution/Voltage | jq -s -c '[.[].value | select(. > 0)] | sort | length as $n | {median: (if $n % 2 == 1 then .[($n - 1) / 2] else (.[$n / 2 - 1] + .[$n / 2]) / 2 end)}'
+'''
+sql = '''
+wpilog2sql {e11.akit} -q - <<'SQL'
+SELECT median(value) AS median FROM samples WHERE name = '/PowerDistribution/Voltage' AND value > 0
+SQL
+'''

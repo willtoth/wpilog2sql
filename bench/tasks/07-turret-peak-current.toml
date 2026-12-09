@@ -1,0 +1,15 @@
+title = "Peak of one entry"
+category = "single-entry stats"
+favors = "json"
+files = ["e11.akit"]
+prompt = "What was the peak turret stator current in amps?"
+answer = { amps = "number" }
+tol = 0.01
+json = '''
+wpilog2json stats {e11.akit} -e /Turret/CurrentStatorAmps | jq -c '{amps: .max}'
+'''
+sql = '''
+wpilog2sql {e11.akit} -q - <<'SQL'
+SELECT max(value) AS amps FROM samples WHERE name = '/Turret/CurrentStatorAmps'
+SQL
+'''

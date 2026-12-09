@@ -1,0 +1,25 @@
+title = "Top 3 motors by supply current while enabled (hoot)"
+category = "hoot"
+favors = "sql"
+files = ["e13.can"]
+# owlet (used by wpilog2json for .hoot) stops converting this log at 456.6 s while the
+# match runs to ~584 s, so the expected answer comes from hoot-polars, which reads it all.
+expected_from = "sql"
+prompt = "While the robot was enabled (RobotEnable true), which three TalonFX motors had the highest peak supply current? Give CAN IDs and peaks, highest first."
+rows = true
+ordered = true
+answer = { id = "number", amps = "number" }
+tol = 0.01
+json = '''
+wpilog2json read {e13.can} -e RobotEnable -e 'Phoenix6/TalonFX-*/SupplyCurrent' 2>/dev/null | jq -s -c 'sort_by([.t, (if .name == "RobotEnable" then 0 else 1 end)]) | reduce .[] as $r ({en: false, m: {}}; if $r.name == "RobotEnable" then .en = $r.value elif .en then .m[$r.name] = ([.m[$r.name], $r.value] | max) else . end) | .m | to_entries | sort_by(-.value) | .[:3][] | {id: (.key | capture("TalonFX-(?<id>[0-9]+)").id | tonumber), amps: .value}'
+'''
+sql = '''
+wpilog2sql {e13.can} -q - <<'SQL'
+SELECT CAST(split_part(n, '_', 2) AS INT) AS id, amps FROM (
+  SELECT s.name AS n, max(s.value) AS amps FROM samples s
+  JOIN wide_ffill w ON s.file = w.file AND s.ts_us = w.ts_us
+  WHERE s.name LIKE 'device_%_supply_current' AND w."RobotEnable"
+  GROUP BY s.name
+) ORDER BY amps DESC LIMIT 3
+SQL
+'''

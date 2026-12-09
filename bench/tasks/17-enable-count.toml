@@ -1,0 +1,16 @@
+title = "Number of enables"
+category = "event"
+favors = "sql"
+files = ["e11.akit"]
+prompt = "How many times did the robot go from disabled to enabled?"
+answer = { count = "number" }
+json = '''
+wpilog2json read {e11.akit} -e /DriverStation/Enabled | jq -s -c 'sort_by(.t) | . as $r | {count: [range(0; length) | select($r[.].value and (. == 0 or ($r[. - 1].value | not)))] | length}'
+'''
+sql = '''
+wpilog2sql {e11.akit} -q - <<'SQL'
+SELECT count(*) AS count FROM (
+  SELECT value, lag(value) OVER (ORDER BY t) AS prev FROM samples WHERE name = '/DriverStation/Enabled'
+) WHERE value = 1 AND (prev IS NULL OR prev = 0)
+SQL
+'''
